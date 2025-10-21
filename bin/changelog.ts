@@ -1,385 +1,581 @@
 #!/usr/bin/env node
 
-import { Command } from 'commander'
-import { execSync, ExecSyncOptions } from 'child_process'
+import { execSync } from 'child_process'
 import * as fs from 'fs'
 import * as path from 'path'
+import { Command } from 'commander'
 import chalk from 'chalk'
 
-interface RunCommandOptions extends ExecSyncOptions {
+interface RunCommandOptions {
     ignoreErrors?: boolean
+    suppressErrorOutput?: boolean
+    maxBuffer?: number // Add maxBuffer option for large outputs
 }
 
-function runCommand(command: string, options: RunCommandOptions = {}): string {
-    try {
-        const result = execSync(command, { encoding: 'utf-8', stdio: 'pipe', ...options })
-        return result as string
-    } catch (error: any) {
-        if (options.ignoreErrors) {
-            return error.stdout || ''
+// Timer utility for logging step durations
+class StepTimer {
+    private startTime: number
+    private stepName: string
+    private verbose: boolean
+
+    constructor(stepName: string, verbose: boolean = false) {
+        this.stepName = stepName
+        this.startTime = Date.now()
+        this.verbose = verbose
+        if (this.verbose) {
+            console.log(chalk.blue(`\n[START] ${this.stepName}`))
         }
-        throw error
     }
-}
 
-/**
- * Generates documentation comments for file revisions based on git history
- * @param filePath - Path to the file to document
- * @returns Promise that resolves to true if successful
- */
-export async function documentFileRevisions(filePath: string): Promise<boolean> {
-    console.log(chalk.blue.bold(`Documenting revisions for file: ${chalk.green.bold(filePath)}...`))
-
-    try {
-        // Get all commit hashes for the file in reverse order (oldest first)
-        const commitHashes = runCommand(`git log --reverse --pretty=format:"%H" -- "${filePath}"`, { ignoreErrors: true })
-            .trim()
-            .split('\n')
-            .filter(hash => hash.length > 0)
-
-        if (commitHashes.length === 0) {
-            console.log(chalk.yellow.bold('No commits found for this file.'))
-            return false
+    end() {
+        const duration = Date.now() - this.startTime
+        if (this.verbose) {
+            console.log(chalk.green(`[END] ${this.stepName} - Duration: ${duration}ms`))
         }
-
-        console.log(chalk.blue.bold(`Found ${commitHashes.length} commits for this file.`))
-
-        // For each commit, analyze what changed
-        for (let i = 1; i < commitHashes.length; i++) {
-            const currentHash = commitHashes[i] || ''
-            const previousHash = commitHashes[i - 1] || ''
-
-            console.log(chalk.blue.bold(`\nAnalyzing changes between ${previousHash.substring(0, 7)} and ${currentHash.substring(0, 7)}...`))
-
-            // Get the diff between these commits for this file
-            const diff = runCommand(`git diff ${previousHash} ${currentHash} -- "${filePath}"`, { ignoreErrors: true }).trim()
-
-            if (!diff) {
-                console.log(chalk.gray('No meaningful changes in this commit.'))
-                continue
-            }
-
-            // Try to generate documentation with AI
-            let documentation = ''
-            try {
-                // In a real implementation, we would use an AI provider here
-                // For now, we'll create a placeholder
-                documentation = `// Commit ${currentHash.substring(0, 7)}: Changes detected\n`
-
-                // Simple analysis of what might have changed
-                if (diff.includes('+') || diff.includes('-')) {
-                    const addedLines = (diff.match(/^\+/gm) || []).length
-                    const removedLines = (diff.match(/^-/gm) || []).length
-                    documentation += `// - ${addedLines} lines added, ${removedLines} lines removed\n`
-                }
-            } catch (error: any) {
-                console.error(chalk.red.bold(`Failed to generate documentation for commit ${currentHash.substring(0, 7)}.`))
-                documentation = `// Commit ${currentHash.substring(0, 7)}: Documentation generation failed\n`
-            }
-
-            console.log(chalk.green(documentation))
-        }
-
-        console.log(chalk.green.bold('\nFile revision documentation completed.'))
-        return true
-    } catch (error: any) {
-        console.error(chalk.red.bold('Error:'), chalk.red(error.message))
-        throw error
     }
-}
 
-/**
- * Generates a changelog based on git tags and diffs
- * @param changelogPath - Path to the changelog file
- * @returns Promise that resolves to true if successful
- */
-export async function generateChangelog(changelogPath: string = 'CHANGELOG.md'): Promise<boolean> {
-    console.log(chalk.blue.bold(`Generating changelog at: ${chalk.green.bold(changelogPath)}...`))
-
-    try {
-        // Get tags in descending order (newest first)
-        const tagsOutput = runCommand('git tag --sort=-v:refname', { ignoreErrors: true }).trim()
-        const tags = tagsOutput ? tagsOutput.split('\n').filter(tag => tag.length > 0) : []
-
-        // If no tags found, we can't generate a proper changelog
-        if (tags.length === 0) {
-            console.log(chalk.yellow.bold('No tags found. At least one tag is required to generate a changelog.'))
-            return false
-        }
-
-        console.log(chalk.blue.bold(`Found ${tags.length} tags.`))
-
-        let changelogContent = ''
-
-        // Check if changelog file already exists
-        let existingContent = ''
-        if (fs.existsSync(changelogPath)) {
-            existingContent = fs.readFileSync(changelogPath, 'utf-8')
-            console.log(chalk.blue.bold('Existing changelog found. Will prepend new changes.'))
-        }
-
-        // Process each tag pair
-        for (let i = 0; i < tags.length - 1; i++) {
-            const newerTag = tags[i]
-            const olderTag = tags[i + 1]
-
-            console.log(chalk.blue.bold(`\nProcessing changes between ${olderTag} and ${newerTag}...`))
-
-            // Get the diff between tags (exclude node_modules and lock files for cleaner output)
-            const diff = runCommand(`git diff ${olderTag} ${newerTag} -- . ':(exclude)node_modules' ':(exclude)*lock*' ':(exclude)*.log'`, { ignoreErrors: true }).trim()
-
-            // Also get the list of files changed
-            const filesChangedOutput = runCommand(`git diff --name-only ${olderTag} ${newerTag} -- . ':(exclude)node_modules' ':(exclude)*lock*' ':(exclude)*.log'`, { ignoreErrors: true }).trim()
-            const filesChanged = filesChangedOutput ? filesChangedOutput.split('\n').filter(file => file.length > 0) : []
-
-            // Process if we have either a diff or files changed
-            if (!diff && filesChanged.length === 0) {
-                console.log(chalk.gray('No significant changes between these tags.'))
-                continue
-            }
-
-            // Generate changelog entry
-            let changelogEntry = `## ${newerTag}:\n\n`
-
-            try {
-                // Categorize files by type using git diff --name-status
-                let addedFiles: string[] = []
-                let modifiedFiles: string[] = []
-                let deletedFiles: string[] = []
-                
-                if (filesChanged.length > 0) {
-                    filesChanged.forEach(file => {
-                        try {
-                            const statusOutput = runCommand(`git diff --name-status ${olderTag} ${newerTag} -- "${file}"`, { ignoreErrors: true }).trim()
-                            if (statusOutput) {
-                                const status = statusOutput.charAt(0)
-                                switch (status) {
-                                    case 'A':
-                                        addedFiles.push(file)
-                                        break
-                                    case 'M':
-                                        modifiedFiles.push(file)
-                                        break
-                                    case 'D':
-                                        deletedFiles.push(file)
-                                        break
-                                    default:
-                                        modifiedFiles.push(file)
-                                        break
-                                }
-                            } else {
-                                // If no status output, assume modified
-                                modifiedFiles.push(file)
-                            }
-                        } catch (e) {
-                            // If we can't determine status, consider it modified
-                            modifiedFiles.push(file)
-                        }
-                    })
-                } else if (diff) {
-                    // If we have a diff but no files listed, there might be an issue with our filtering
-                    // Let's try without filtering to see what we get
-                    const allFilesChangedOutput = runCommand(`git diff --name-only ${olderTag} ${newerTag}`, { ignoreErrors: true }).trim()
-                    const allFilesChanged = allFilesChangedOutput ? allFilesChangedOutput.split('\n').filter(file => file.length > 0) : []
-                    
-                    // Filter out node_modules and lock files from this list
-                    const filteredFiles = allFilesChanged.filter(file => 
-                        !file.includes('node_modules') && 
-                        !file.includes('package-lock') && 
-                        !file.includes('pnpm-lock') && 
-                        !file.endsWith('.log')
-                    )
-                    
-                    if (filteredFiles.length > 0) {
-                        addedFiles = filteredFiles
-                    }
-                }
-
-                // Summary section
-                const totalFiles = addedFiles.length + modifiedFiles.length + deletedFiles.length
-                changelogEntry += `### Summary\n`
-                changelogEntry += `- ${chalk.blueBright(totalFiles.toString())} files changed\n`
-                if (addedFiles.length > 0) {
-                    changelogEntry += `- ${chalk.green(addedFiles.length.toString())} files added\n`
-                }
-                if (modifiedFiles.length > 0) {
-                    changelogEntry += `- ${chalk.yellow(modifiedFiles.length.toString())} files modified\n`
-                }
-                if (deletedFiles.length > 0) {
-                    changelogEntry += `- ${chalk.red(deletedFiles.length.toString())} files deleted\n`
-                }
-                changelogEntry += '\n'
-
-                // Categorize changes based on file content and commit messages
-                const commitMessages = runCommand(`git log --oneline ${olderTag}..${newerTag}`, { ignoreErrors: true }).trim()
-                
-                // Features (look for feature-related keywords)
-                const featureKeywords = ['feat', 'feature', 'add', 'new', 'create']
-                const hasFeatures = featureKeywords.some(keyword => 
-                    commitMessages.toLowerCase().includes(keyword) || 
-                    diff.toLowerCase().includes(keyword)
-                )
-                
-                if (hasFeatures) {
-                    changelogEntry += '### 🚀 Features\n\n'
-                    if (addedFiles.length > 0) {
-                        addedFiles.slice(0, 3).forEach(file => {
-                            changelogEntry += `- Added ${file}\n`
-                        })
-                        if (addedFiles.length > 3) {
-                            changelogEntry += `- ...and ${addedFiles.length - 3} more files\n`
-                        }
-                    }
-                    changelogEntry += '\n'
-                }
-
-                // Bug Fixes (look for bug-related keywords)
-                const bugKeywords = ['fix', 'bug', 'error', 'issue', 'problem']
-                const hasBugFixes = bugKeywords.some(keyword => 
-                    commitMessages.toLowerCase().includes(keyword) || 
-                    diff.toLowerCase().includes(keyword)
-                )
-                
-                if (hasBugFixes) {
-                    changelogEntry += '### 🐛 Bug Fixes\n\n'
-                    if (modifiedFiles.length > 0) {
-                        modifiedFiles.slice(0, 3).forEach(file => {
-                            changelogEntry += `- Fixed issues in ${file}\n`
-                        })
-                        if (modifiedFiles.length > 3) {
-                            changelogEntry += `- ...and ${modifiedFiles.length - 3} more files\n`
-                        }
-                    }
-                    changelogEntry += '\n'
-                }
-
-                // Documentation (look for documentation-related files)
-                const docFiles = filesChanged.filter(f => 
-                    f.includes('README') || 
-                    f.includes('docs') || 
-                    f.includes('CHANGELOG') ||
-                    f.endsWith('.md')
-                )
-                
-                if (docFiles.length > 0) {
-                    changelogEntry += '### 📚 Documentation\n\n'
-                    docFiles.slice(0, 3).forEach(file => {
-                        changelogEntry += `- Updated ${file}\n`
-                    })
-                    if (docFiles.length > 3) {
-                        changelogEntry += `- ...and ${docFiles.length - 3} more files\n`
-                    }
-                    changelogEntry += '\n'
-                }
-
-                // Build/CI changes (look for build-related files)
-                const buildFiles = filesChanged.filter(f => 
-                    f.includes('package') || 
-                    f.includes('config') || 
-                    f.includes('workflow') || 
-                    f.includes('json') ||
-                    f.includes('yml') ||
-                    f.includes('yaml')
-                )
-                
-                if (buildFiles.length > 0) {
-                    changelogEntry += '### 🧱 Build/CI\n\n'
-                    buildFiles.slice(0, 3).forEach(file => {
-                        changelogEntry += `- Updated ${file}\n`
-                    })
-                    if (buildFiles.length > 3) {
-                        changelogEntry += `- ...and ${buildFiles.length - 3} more files\n`
-                    }
-                    changelogEntry += '\n'
-                }
-
-                // File details section (group by extension, limit output)
-                if (filesChanged.length > 0) {
-                    changelogEntry += '### 📁 File Details\n\n'
-                    // Group files by extension
-                    const fileGroups: { [key: string]: string[] } = {}
-                    filesChanged.forEach(file => {
-                        const ext = path.extname(file) || '(no extension)'
-                        if (!fileGroups[ext]) {
-                            fileGroups[ext] = []
-                        }
-                        fileGroups[ext].push(file)
-                    })
-                    
-                    // Show up to 3 files per extension type
-                    Object.keys(fileGroups).slice(0, 5).forEach(ext => {
-                        const files = fileGroups[ext] || []
-                        changelogEntry += `**${ext} files (${files.length} total):**\n`
-                        files.slice(0, 3).forEach(file => {
-                            changelogEntry += `- ${file}\n`
-                        })
-                        if (files.length > 3) {
-                            changelogEntry += `- ...and ${files.length - 3} more\n`
-                        }
-                        changelogEntry += '\n'
-                    })
-                    
-                    if (Object.keys(fileGroups).length > 5) {
-                        changelogEntry += `*...and ${Object.keys(fileGroups).length - 5} more file types*\n\n`
-                    }
-                }
-
-                // Statistics
-                const addedLines = (diff.match(/^\+/gm) || []).length
-                const removedLines = (diff.match(/^-/gm) || []).length
-                changelogEntry += `### 📊 Statistics\n`
-                changelogEntry += `- ${chalk.green('+' + addedLines)} lines added\n`
-                changelogEntry += `- ${chalk.red('-' + removedLines)} lines deleted\n`
-                changelogEntry += `- Net change: ${chalk.blueBright(((addedLines - removedLines) > 0 ? '+' : '') + (addedLines - removedLines))} lines\n\n`
-            } catch (error: any) {
-                console.error(chalk.red.bold(`Failed to generate changelog entry for ${newerTag}.`))
-                changelogEntry += `### Changes in ${newerTag}\n\n`
-            }
-
-            changelogContent += changelogEntry
-        }
-
-        // Write to changelog file
-        if (existingContent) {
-            // Prepend new content to existing content
-            fs.writeFileSync(changelogPath, changelogContent + '\n' + existingContent)
-        } else {
-            // Write new content
-            fs.writeFileSync(changelogPath, changelogContent)
-        }
-
-        console.log(chalk.green.bold('\nChangelog generation completed.'))
-        return true
-    } catch (error: any) {
-        console.error(chalk.red.bold('Error:'), chalk.red(error.message))
-        throw error
-    }
-}
-
-// CLI setup
-const program = new Command()
-
-program
-    .name('git-changelog')
-    .description(chalk.blue('CLI tool that generates changelogs and documents file revisions from git history'))
-    .argument('[file]', 'file to document revisions for')
-    .option('-o, --output <file>', 'output changelog file (default: CHANGELOG.md)', 'CHANGELOG.md')
-    .option('-t, --tags', 'generate changelog based on tags')
-    .action(async (file, options) => {
+    static async time<T>(stepName: string, fn: () => Promise<T>, verbose: boolean = false): Promise<T> {
+        const timer = new StepTimer(stepName, verbose)
         try {
-            if (options.tags) {
-                // Generate changelog based on tags
-                await generateChangelog(options.output)
-            } else if (file) {
-                // Document revisions for specific file
-                await documentFileRevisions(file)
+            const result = await fn()
+            timer.end()
+            return result
+        } catch (error) {
+            timer.end()
+            throw error
+        }
+    }
+
+    static timeSync<T>(stepName: string, fn: () => T, verbose: boolean = false): T {
+        const timer = new StepTimer(stepName, verbose)
+        try {
+            const result = fn()
+            timer.end()
+            return result
+        } catch (error) {
+            timer.end()
+            throw error
+        }
+    }
+}
+
+function runCommand(command: string, options?: RunCommandOptions, verbose: boolean = false): string {
+    return StepTimer.timeSync(`Executing command: ${command}`, () => {
+        try {
+            // Increase max buffer size for large diffs
+            const execOptions = {
+                encoding: 'utf-8' as const,
+                maxBuffer: options?.maxBuffer || 1024 * 1024 * 10 // 10MB default
+            }
+            const result = execSync(command, execOptions)
+            return result.trim()
+        } catch (error: any) {
+            if (options && options.ignoreErrors) {
+                return error.stdout ? error.stdout.trim() : ''
+            }
+            if (!options || !options.suppressErrorOutput) {
+                console.error(chalk.red(`Error executing command: ${command}`))
+                if (error.stderr) {
+                    console.error(chalk.red(`Error details: ${error.stderr}`))
+                }
+            }
+            return ''
+        }
+    }, verbose)
+}
+
+function getCommitHashes(filePath?: string, verbose: boolean = false): string[] {
+    return StepTimer.timeSync('Retrieving commit hashes', () => {
+        if (filePath) {
+            const followFlag = '--follow'
+            // Get commits in reverse chronological order (newest first)
+            const commitHashes = runCommand(`git log --pretty=format:"%H" ${followFlag} -- "${filePath}"`, undefined, verbose)
+                .split('\n')
+                .filter(hash => hash.length > 0)
+            return commitHashes
+        } else {
+            // Get all commits for the entire repository
+            const commitHashes = runCommand(`git log --pretty=format:"%H"`, undefined, verbose)
+                .split('\n')
+                .filter(hash => hash.length > 0)
+            return commitHashes
+        }
+    }, verbose)
+}
+
+function getDiffBetweenCommits(olderCommit: string, newerCommit: string, filePath?: string, verbose: boolean = false): string {
+    return StepTimer.timeSync(`Getting diff between ${olderCommit.substring(0, 7)} and ${newerCommit.substring(0, 7)}`, () => {
+        try {
+            if (filePath) {
+                return runCommand(`git diff ${olderCommit} ${newerCommit} -- "${filePath}"`, { suppressErrorOutput: true, maxBuffer: 1024 * 1024 * 50 }, verbose) // 50MB for file diffs
             } else {
-                // Show help if no arguments provided
-                program.help()
+                // Get diff for entire repository with larger buffer
+                return runCommand(`git diff ${olderCommit} ${newerCommit}`, { suppressErrorOutput: true, maxBuffer: 1024 * 1024 * 100 }, verbose) // 100MB for repo diffs
             }
         } catch (error) {
-            process.exit(1)
+            console.error(chalk.red(`Error getting diff between ${olderCommit} and ${newerCommit}`))
+            return ''
         }
-    })
+    }, verbose)
+}
 
-program.parse()console.log('This is a feature addition');
+async function generateAIChangelogForCommits(olderCommit: string, newerCommit: string, filePath: string | undefined, provider: string, model: string, outputFile: string | undefined, verbose: boolean = false): Promise<void> {
+    await StepTimer.time(`Generating AI changelog for commits ${olderCommit.substring(0, 7)} and ${newerCommit.substring(0, 7)}`, async () => {
+        try {
+            // Always show this message, regardless of verbose setting
+            // Show repository URL or file path with commits on next line
+            if (filePath) {
+                console.log(chalk.blue(`Generating AI-powered changelog for file: ${chalk.green(filePath)}`))
+                console.log(chalk.blue(`Commits: ${chalk.green(olderCommit.substring(0, 7))} and ${chalk.green(newerCommit.substring(0, 7))}`))
+            } else {
+                // Get repository URL
+                try {
+                    const repoUrl = runCommand('git remote get-url origin', { ignoreErrors: true }, false).trim()
+                    if (repoUrl) {
+                        console.log(chalk.blue(`Generating AI-powered changelog for repository: ${chalk.hex('#FF69B4')(repoUrl)}`))
+                    } else {
+                        console.log(chalk.blue(`Generating AI-powered changelog for repository`))
+                    }
+                    console.log(chalk.blue(`Commits: ${chalk.green(olderCommit.substring(0, 7))} and ${chalk.green(newerCommit.substring(0, 7))}`))
+                } catch (e) {
+                    console.log(chalk.blue(`Generating AI-powered changelog for repository`))
+                    console.log(chalk.blue(`Commits: ${chalk.green(olderCommit.substring(0, 7))} and ${chalk.green(newerCommit.substring(0, 7))}`))
+                }
+            }
+
+            // Get diff between the two commits
+            const diff = getDiffBetweenCommits(olderCommit, newerCommit, filePath, verbose)
+
+            // Create a prompt for AI with just this diff
+            const target = filePath ? `file "${filePath}"` : 'repository'
+            const aiPrompt = `You are a senior software engineer tasked with documenting the revision history for the ${target}. Analyze the following git diff between two consecutive commits and provide a concise changelog in markdown format.
+
+Instructions:
+1. Identify what changed between these commits
+2. Document new features, bug fixes, refactorings, or other significant changes
+3. Group changes by type if applicable
+4. Format your response as a well-structured changelog with proper headings and lists
+5. Focus on explaining WHAT changed rather than HOW it changed
+6. Be concise but thorough
+
+Here is the git diff for analysis:
+
+${diff}`
+
+            // Write prompt to temporary file for AI processing
+            const tempPath = path.join(process.cwd(), `git_diff_${Date.now()}.txt`)
+            fs.writeFileSync(tempPath, aiPrompt)
+
+            // Always show this message, regardless of verbose setting
+            if (verbose) {
+                console.log(chalk.blue(`Diff file generated at: ${tempPath}`))
+            }
+
+            try {
+                // Generate changelog with AI
+                // If a model is specified, include it in the command
+                const command = model ? `${provider} --model ${model} ${provider === 'gemini' ? '-p' : '--prompt'} "@${tempPath}"` : `${provider} ${provider === 'gemini' ? '-p' : '--prompt'} "@${tempPath}"`
+                const changelogContent = runCommand(command, { ignoreErrors: true }, verbose).trim()
+
+                // Clean up temp file
+                try {
+                    fs.unlinkSync(tempPath)
+                } catch (error) {
+                    // Ignore cleanup errors
+                }
+
+                // Handle output - only save to file if outputFile is specified
+                if (outputFile) {
+                    if (changelogContent && changelogContent.length > 10) {
+                        fs.writeFileSync(outputFile, changelogContent)
+                        console.log(chalk.green(`AI-powered changelog successfully generated and saved to ${chalk.blue(outputFile)}`))
+                    } else {
+                        console.log(chalk.yellow('AI response was too brief. Saving raw diff instead.'))
+                        fs.writeFileSync(outputFile, `# Changelog for ${filePath || 'repository'}
+
+## Changes between ${olderCommit.substring(0, 7)} and ${newerCommit.substring(0, 7)}
+
+${diff}`)
+                        console.log(chalk.green(`Raw diff saved to ${chalk.blue(outputFile)}`))
+                    }
+                } else {
+                    // Output to console if no file specified
+                    if (changelogContent && changelogContent.length > 10) {
+                        console.log(changelogContent)
+                    } else {
+                        console.log(`# Changelog for ${filePath || 'repository'}
+
+## Changes between ${olderCommit.substring(0, 7)} and ${newerCommit.substring(0, 7)}
+
+${diff}`)
+                    }
+                }
+            } catch (error: any) {
+                // Clean up temp file
+                try {
+                    fs.unlinkSync(tempPath)
+                } catch (cleanupError) {
+                    // Ignore cleanup errors
+                }
+
+                // If the primary provider fails, handle output appropriately
+                console.error(chalk.red(`Failed to generate AI-powered changelog with ${chalk.bold(provider)}${model ? ` using model ${chalk.bold(model)}` : ''}.`))
+                const rawContent = `# Changelog for ${filePath || 'repository'}
+
+## Changes between ${olderCommit.substring(0, 7)} and ${newerCommit.substring(0, 7)}
+
+${diff}`
+
+                if (outputFile) {
+                    console.error(chalk.red('Saving raw diff instead.'))
+                    fs.writeFileSync(outputFile, rawContent)
+                    console.log(chalk.green(`Raw diff saved to ${chalk.blue(outputFile)}`))
+                } else {
+                    // Output to console if no file specified
+                    console.log(rawContent)
+                }
+            }
+        } catch (error: any) {
+            console.error(chalk.red('Error:'), chalk.red(error.message))
+            throw error
+        }
+    }, verbose)
+}
+
+async function generateAIChangelog(filePath: string | undefined, provider: string = 'gemini', model: string, outputFile: string | undefined, verbose: boolean = false): Promise<void> {
+    await StepTimer.time(`Generating AI changelog for ${filePath ? `file: ${filePath}` : 'entire repository'}`, async () => {
+        try {
+            // Always show this message, regardless of verbose setting
+            // Show repository URL or file path
+            if (filePath) {
+                console.log(chalk.blue(`Generating AI-powered changelog for file: ${chalk.green(filePath)}`))
+            } else {
+                // Get repository URL
+                try {
+                    const repoUrl = runCommand('git remote get-url origin', { ignoreErrors: true }, false).trim()
+                    if (repoUrl) {
+                        console.log(chalk.blue(`Generating AI-powered changelog for repository: ${chalk.hex('#FF69B4')(repoUrl)}`))
+                    } else {
+                        console.log(chalk.blue(`Generating AI-powered changelog for repository`))
+                    }
+                } catch (e) {
+                    console.log(chalk.blue(`Generating AI-powered changelog for repository`))
+                }
+            }
+
+            // Get all commit hashes
+            const commitHashes = getCommitHashes(filePath, verbose)
+
+            if (commitHashes.length === 0) {
+                console.log(chalk.yellow('No commits found.'))
+                return
+            }
+
+            console.log(chalk.blue(`Found ${chalk.green(commitHashes.length.toString())} commits`))
+
+            // Collect all diffs
+            let allDiffs = ''
+
+            // Process each pair of commits in reverse chronological order (newest to oldest)
+            for (let i = 1; i < commitHashes.length; i++) {
+                const newerCommit = commitHashes[i - 1]!  // More recent commit
+                const olderCommit = commitHashes[i]!     // Older commit
+
+                // Skip if either commit is undefined
+                if (!olderCommit || !newerCommit) {
+                    continue
+                }
+
+                const diff = getDiffBetweenCommits(olderCommit, newerCommit, filePath, verbose)
+
+                // Add diff header and content
+                allDiffs += `
+
+# Diff between ${olderCommit.substring(0, 7)} and ${newerCommit.substring(0, 7)}
+
+`
+                allDiffs += diff
+            }
+
+            // If we have diffs, generate changelog with AI
+            if (allDiffs.trim()) {
+                // Always show this message, regardless of verbose setting
+                // Show provider and model information
+                if (model) {
+                    console.log(chalk.blue(`Generating comprehensive changelog with AI using ${chalk.green(provider)} and model ${chalk.green(model)}...`))
+                } else {
+                    console.log(chalk.blue(`Generating comprehensive changelog with AI using ${chalk.green(provider)}...`))
+                }
+
+                // Create a comprehensive prompt with context
+                const target = filePath ? `file "${filePath}"` : 'entire repository'
+                const aiPrompt = `You are a senior software engineer tasked with documenting the complete revision history for the ${target}. Analyze the complete git commit history and provide a comprehensive changelog in markdown format.
+
+Instructions:
+1. Understand the overall purpose and evolution from the provided git history
+2. Identify key features that were added over time
+3. Note any major changes or refactoring that occurred
+4. Group changes by version or theme
+5. Document breaking changes, new features, bug fixes, and performance improvements
+6. Format your response as a well-structured changelog with proper headings and lists
+7. Focus on explaining WHAT changed rather than HOW it changed
+8. Be concise but thorough
+
+Here is the complete git commit history for analysis:
+
+${allDiffs}`
+
+                // Write combined content to temporary file for AI processing
+                const tempPath = path.join(process.cwd(), `git_diff_combined_${Date.now()}.txt`)
+                fs.writeFileSync(tempPath, aiPrompt)
+
+                // Always show this message, regardless of verbose setting
+                if (verbose) {
+                    console.log(chalk.blue(`Combined diff file generated at: ${tempPath}`))
+                }
+
+                try {
+                    // Generate changelog with AI
+                    // If a model is specified, include it in the command
+                    const command = model ? `${provider} --model ${model} ${provider === 'gemini' ? '-p' : '--prompt'} "@${tempPath}"` : `${provider} ${provider === 'gemini' ? '-p' : '--prompt'} "@${tempPath}"`
+                    const changelogContent = runCommand(command, { ignoreErrors: true }, verbose).trim()
+
+                    // Clean up temp file
+                    try {
+                        fs.unlinkSync(tempPath)
+                    } catch (error) {
+                        // Ignore cleanup errors
+                    }
+
+                    // Handle output - only save to file if outputFile is specified
+                    if (outputFile) {
+                        // If we got content, write to changelog file
+                        if (changelogContent && changelogContent.length > 20) {
+                            fs.writeFileSync(outputFile, changelogContent)
+                            console.log(chalk.green(`Changelog successfully generated and saved to ${chalk.blue(outputFile)}`))
+                        } else {
+                            console.log(chalk.yellow('AI response was too brief. Saving raw diffs instead.'))
+                            fs.writeFileSync(outputFile, `# Changelog for ${filePath || 'repository'}
+${allDiffs}`)
+                            console.log(chalk.green(`Raw changelog saved to ${chalk.blue(outputFile)}`))
+                        }
+                    } else {
+                        // Output to console if no file specified
+                        if (changelogContent && changelogContent.length > 20) {
+                            console.log(changelogContent)
+                        } else {
+                            console.log(`# Changelog for ${filePath || 'repository'}
+${allDiffs}`)
+                        }
+                    }
+                } catch (error: any) {
+                    // Clean up temp file
+                    try {
+                        fs.unlinkSync(tempPath)
+                    } catch (cleanupError) {
+                        // Ignore cleanup errors
+                    }
+
+                    // If the primary provider fails, handle output appropriately
+                    console.error(chalk.red(`Failed to generate AI-powered changelog with ${chalk.bold(provider)}${model ? ` using model ${chalk.bold(model)}` : ''}.`))
+                    const rawContent = `# Changelog for ${filePath || 'repository'}
+${allDiffs}`
+
+                    if (outputFile) {
+                        console.error(chalk.red('Saving raw diffs instead.'))
+                        fs.writeFileSync(outputFile, rawContent)
+                        console.log(chalk.green(`Raw changelog saved to ${chalk.blue(outputFile)}`))
+                    } else {
+                        // Output to console if no file specified
+                        console.log(rawContent)
+                    }
+                }
+            } else {
+                const noChangesContent = `# Changelog for ${filePath || 'repository'}
+
+No changes found.`
+                if (outputFile) {
+                    console.log(chalk.yellow('No changes to document.'))
+                    fs.writeFileSync(outputFile, noChangesContent)
+                } else {
+                    // Output to console if no file specified
+                    console.log(noChangesContent)
+                }
+            }
+
+            console.log(chalk.green('Changelog generation completed.'))
+        } catch (error: any) {
+            console.error(chalk.red('Error:'), chalk.red(error.message))
+            throw error
+        }
+    }, verbose)
+}
+
+/**
+ * Generates a changelog using git history
+ * @param options - Configuration options
+ * @returns Promise that resolves when the changelog is generated
+ */
+export async function changelog(options: {
+    file?: string
+    ai?: boolean
+    provider?: string
+    model?: string
+    output?: string
+    last?: boolean
+    verbose?: boolean
+}): Promise<void> {
+    const filePath = options.file
+    const outputFile = options.output || undefined
+    const provider = options.provider || 'gemini'
+    // Use the model option if provided, otherwise use gemini-2.5-flash for gemini provider
+    const model = options.model || (provider === 'gemini' ? 'gemini-2.5-flash' : '')
+    const verbose = options.verbose || false
+
+    // Get all commit hashes
+    const commitHashes = getCommitHashes(filePath, verbose)
+
+    if (options.last) {
+        await StepTimer.time(`Processing last commit comparison`, async () => {
+            if (commitHashes.length < 2) {
+                console.log(chalk.yellow('At least two commits are required for comparison.'))
+                return
+            }
+
+            // Get the last two commits (newest first)
+            const newerCommit = commitHashes[0]!
+            const olderCommit = commitHashes[1]!
+
+            // If AI option is also enabled, generate AI-powered changelog for just these two commits
+            if (options.ai) {
+                await generateAIChangelogForCommits(olderCommit, newerCommit, filePath, provider, model, outputFile, verbose)
+                return
+            }
+
+            // Show repository URL or file path with commits on next line
+            if (filePath) {
+                console.log(chalk.blue(`Comparing commits for file: ${chalk.green(filePath)}`))
+                console.log(chalk.blue(`Commits: ${chalk.green(olderCommit.substring(0, 7))} and ${chalk.green(newerCommit.substring(0, 7))}`))
+            } else {
+                // Get repository URL
+                try {
+                    const repoUrl = runCommand('git remote get-url origin', { ignoreErrors: true }, false).trim()
+                    if (repoUrl) {
+                        console.log(chalk.blue(`Comparing commits for repository: ${chalk.hex('#FF69B4')(repoUrl)}`))
+                    } else {
+                        console.log(chalk.blue(`Comparing commits for repository`))
+                    }
+                    console.log(chalk.blue(`Commits: ${chalk.green(olderCommit.substring(0, 7))} and ${chalk.green(newerCommit.substring(0, 7))}`))
+                } catch (e) {
+                    console.log(chalk.blue(`Comparing commits for repository`))
+                    console.log(chalk.blue(`Commits: ${chalk.green(olderCommit.substring(0, 7))} and ${chalk.green(newerCommit.substring(0, 7))}`))
+                }
+            }
+
+            const diff = getDiffBetweenCommits(olderCommit, newerCommit, filePath, verbose)
+
+            // Handle output - only save to file if outputFile is specified
+            if (outputFile) {
+                // If output file is specified and exists, prepend the diff to it
+                let finalContent = diff
+                if (fs.existsSync(outputFile)) {
+                    const existingContent = fs.readFileSync(outputFile, 'utf8')
+                    finalContent = diff + '\n' + existingContent
+                }
+                fs.writeFileSync(outputFile, finalContent)
+                console.log(chalk.green(`Diff prepended to ${chalk.blue(outputFile)}`))
+            } else {
+                // If no output file specified, just print to console
+                console.log(diff)
+            }
+        }, verbose)
+        return
+    }
+
+    if (options.ai) {
+        await generateAIChangelog(filePath, provider, model, outputFile, verbose)
+    } else {
+        await StepTimer.time(`Processing standard changelog generation`, async () => {
+            if (commitHashes.length === 0) {
+                console.log(chalk.yellow('No commits found.'))
+                return
+            }
+
+            console.log(chalk.blue(`Found ${chalk.green(commitHashes.length.toString())} commits`))
+
+            // Collect all diffs
+            let allDiffs = ''
+
+            // Process each pair of commits in reverse chronological order (newest to oldest)
+            for (let i = 1; i < commitHashes.length; i++) {
+                const newerCommit = commitHashes[i - 1]!  // More recent commit
+                const olderCommit = commitHashes[i]!     // Older commit
+
+                // Skip if either commit is undefined
+                if (!olderCommit || !newerCommit) {
+                    continue
+                }
+
+                if (verbose) {
+                    console.log(chalk.blue(`\n# Diff between ${chalk.green(olderCommit.substring(0, 7))} and ${chalk.green(newerCommit.substring(0, 7))}\n`))
+                }
+
+                const diff = getDiffBetweenCommits(olderCommit, newerCommit, filePath, verbose)
+
+                // Always show the diff, even if empty
+                console.log(diff)
+                allDiffs += `
+
+# Diff between ${olderCommit.substring(0, 7)} and ${newerCommit.substring(0, 7)}
+
+`
+                allDiffs += diff
+            }
+
+            // Handle output - only save to file if outputFile is specified
+            if (outputFile) {
+                // For normal mode, we overwrite the file (not prepend)
+                fs.writeFileSync(outputFile, allDiffs)
+                console.log(chalk.green(`All diffs saved to ${chalk.blue(outputFile)}`))
+            } else {
+                // Output all diffs to console
+                console.log(chalk.blue('\n\n=== ALL DIFFS CONCATENATED ==='))
+                console.log(allDiffs)
+            }
+        }, verbose)
+    }
+}
+
+async function main() {
+    const program = new Command()
+
+    program
+        .name('git-changelog')
+        .description('Generate changelogs from git history')
+        .argument('[file]', 'file to generate changelog for (optional, entire repo if omitted)')
+        .option('-a, --ai', 'generate AI-powered changelog')
+        .option('-p, --provider <provider>', 'AI provider to use (default: gemini)', 'gemini')
+        .option('-m, --model <model>', 'specify the model to use with the AI provider')
+        .option('-o, --output <file>', 'output file (if not specified, output to console)')
+        .option('-l, --last', 'compare only last & second last commit')
+        .option('-v, --verbose', 'enable verbose logging')
+        .action(async (filePath, options) => {
+            // Call the exported function with the options
+            await changelog({
+                file: filePath,
+                ai: options.ai,
+                provider: options.provider,
+                model: options.model,
+                output: options.output,
+                last: options.last,
+                verbose: options.verbose
+            })
+        })
+
+    program.parse()
+}
+
+// Execute main function if this file is run directly
+if (typeof require !== 'undefined' && require.main === module) {
+    main().catch(console.error)
+}

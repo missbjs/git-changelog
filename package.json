@@ -1,37 +1,33 @@
 {
-    "name": "@missb/git-commit-m",
-    "version": "1.0.12",
-    "publishConfig": {
-        "access": "public"
-    },
-    "description": "A CLI tool that automatically generates commit messages using AI and commits changes",
+    "name": "git-changelog",
+    "version": "1.0.0",
+    "description": "A CLI tool that generates detailed changelogs and documents file revisions from git history with AI-powered documentation generation",
     "main": "dist/index.js",
     "types": "dist/index.d.ts",
+    "type": "module",
     "bin": {
-        "git-commit-m": "./dist/bin/commit.js"
+        "git-changelog": "./dist/bin/changelog.js"
     },
     "files": [
         "dist/"
     ],
     "scripts": {
-        "run this alone, then commit": "",
-        "this": "git-cliff > CHANGELOG.md && npx .",
-        "bump": "pnpm version patch",
-        "push": "git push",
-        "commit": "pnpm bump && pnpm push",
-        "npmjs": "pnpm publish",
         "build": "tsc",
-        "dev": "node dist/bin/commit.js",
-        "dev:help": "node dist/bin/commit.js --help",
-        "show:help": "pnpm link -g && git-commit--message --help",
+        "dev": "node dist/bin/changelog.js",
+        "dev:help": "node dist/bin/changelog.js --help",
         "prepack": "npm run build"
     },
     "keywords": [
         "git",
-        "commit",
+        "changelog",
+        "history",
+        "documentation",
+        "cli",
+        "release",
+        "notes",
+        "generator",
         "ai",
-        "automation",
-        "cli"
+        "llm"
     ],
     "author": "wongchichong@gmail.com",
     "license": "MIT",
@@ -40,12 +36,12 @@
     },
     "repository": {
         "type": "git",
-        "url": "https://github.com/missbjs/git-commit-m.git"
+        "url": "https://github.com/missbjs/git-changelog.git"
     },
     "bugs": {
-        "url": "https://github.com/missbjs/git-commit-m/issues"
+        "url": "https://github.com/missbjs/git-changelog/issues"
     },
-    "homepage": "https://github.com/missbjs/git-commit-m#readme",
+    "homepage": "https://github.com/missbjs/git-changelog#readme",
     "devDependencies": {
         "@types/node": "^24.5.0",
         "typescript": "^5.9.2"

@@ -1,70 +1,50 @@
-## [unreleased]
+# Changelog
 
-### 🚀 Features
+This is the revision history of the repository, detailing all notable changes.
 
-- *(cli)* Add --no-signature flag and improve error handling
-## [1.0.9] - 2025-09-16
+## Version 1.0.12
+- **Feature**: Further implementation of a test feature.
 
-### 🚀 Features
+## Version 1.0.11
+- **Build**: Version bump.
 
-- *(cli)* Add --no-signature flag and improve error handling
-- *(cli)* Add --no-signature flag and improve error handling
+## Version 1.0.10
+- **Build**: Version bump.
 
-### 📚 Documentation
+## Version 1.0.9
+- **Feature**: Added a `--no-signature` flag to the CLI to disable adding a signature to the commit message.
+- **Refactor**: Improved error handling in the commit process.
+- **Docs**: Updated `README.md` to include the `--no-signature` flag and provide more installation links.
 
-- *(changelog)* Add --no-signature flag and error handling improvements
-## [1.0.8] - 2025-09-15
+## Version 1.0.8
+- **Fix**: Renamed the package to `@missb/git-commit-m` in `package.json` and updated all corresponding references in the `README.md`.
 
-### 🐛 Bug Fixes
+## Version 1.0.7
+- **Fix**: Renamed the binary to `git-commit-m` and updated the author in `package.json`.
 
-- *(cli)* Rename package to @missb/git-commit-m
-## [1.0.7] - 2025-09-15
+## Version 1.0.6
+- **Feature**: Configured public access for npm publishing.
+- **Build**: Automated changelog generation using `git-cliff`.
 
-### 🐛 Bug Fixes
+## Version 1.0.5
+- **Docs**: Updated repository links in `package.json` and added sample output to `README.md`.
 
-- *(cli)* Rename binary to git-commit-m and update author
-## [1.0.6] - 2025-09-15
+## Version 1.0.4
+- **Feature**: Changed the package name to `@missb/git-commit-m`.
+- **Refactor**: Renamed the package to `git-commit-m` in `package.json` and updated `README.md` accordingly.
 
-### 🚀 Features
+## Version 1.0.3
+- **Refactor**: Separated the execution logic from the commit script for better modularity.
+- **Refactor**: Renamed the package to `git-commit--message` and updated scripts.
 
-- Configure public access for npm publishing
+## Version 1.0.2
+- **Feature**: Improved the commit and release workflow with updated scripts in `package.json`.
 
-### 💼 Other
+## Version 1.0.1
+- **Feature**: Added a commit and push script to `package.json` to streamline the development process.
+- **Docs**: Added `CHANGELOG.md` and updated installation instructions in `README.md`.
 
-- *(changelog)* Automate changelog generation
-
-### ⚙️ Miscellaneous Tasks
-
-- *(scripts)* Add git-cliff to 'this' script
-## [1.0.5] - 2025-09-15
-
-### 📚 Documentation
-
-- Update repository links and add sample output
-## [1.0.4] - 2025-09-15
-
-### 🚀 Features
-
-- Change package name to `@missb/git-commit-m`
-
-### 🚜 Refactor
-
-- Rename package to git-commit-m
-## [1.0.3] - 2025-09-15
-
-### 💼 Other
-
-- Rename package to git-commit--message and update scripts
-- Separate execution from commit script
-## [1.0.2] - 2025-09-15
-
-### 🚀 Features
-
-- Improve commit and release workflow
-## [1.0.1] - 2025-09-15
-
-### 🚀 Features
-
-- Initial commit of git-commit-m CLI and test runner
-- Add changelog and update installation instructions
-- Add commit and push script
+## Version 1.0.0
+- **Feature**: Initial commit of the `git-commit-m` CLI, a tool to automatically generate commit messages using AI.
+- **Feature**: Added a changelog generation script (`bin/changelog.ts`).
+- **Feature**: Added test files for features and history.

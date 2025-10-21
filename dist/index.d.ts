@@ -1,3 +1,3 @@
 #!/usr/bin/env node
-export { commit } from './bin/commit';
+export { changelog } from './bin/changelog';
 //# sourceMappingURL=index.d.ts.map
